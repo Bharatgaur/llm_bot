@@ -1,440 +1,119 @@
-# 🤖 IndustryGPT Bot — Education Industry LLM Chatbot
-### Intelligent AI Assistant for the Education and Training Sector
+# IndustryGPT Bot — Education Industry LLM Chatbot
 
-> **Capstone Project 6 — NLP + LLM** | Industry: Education and Training | Model: TinyLlama-1.1B-Chat (QLoRA Fine-Tuned)
+A small domain chatbot for the Education and Training industry. It has two parts:
 
-[![Python](https://img.shields.io/badge/Python-3.10-blue.svg)](https://python.org)
-[![Anaconda](https://img.shields.io/badge/Anaconda-industrygpt__llm-green.svg)](https://anaconda.org)
-[![HuggingFace](https://img.shields.io/badge/🤗_HuggingFace-Transformers-orange)](https://huggingface.co)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.33-red)](https://streamlit.io)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+1. **A QLoRA fine-tune of TinyLlama-1.1B-Chat** on 58 education question-answer pairs, trained on a Google Colab T4 GPU (notebook included, with the outputs of a real run).
+2. **A chatbot engine** (`src/chatbot.py`) with three modes: local fine-tuned model, Hugging Face API, and a rule-based fallback, plus a Streamlit app.
 
----
+Built as the AlmaBetter capstone project 6 (NLP and LLM). This README states only what was measured or run; the last section lists what does not work or is not proven.
 
-## 📋 Table of Contents
-1. [Project Overview](#project-overview)
-2. [Industry Analysis](#industry-analysis)
-3. [Architecture](#architecture)
-4. [Dataset](#dataset)
-5. [Model Details](#model-details)
-6. [Fine-Tuning](#fine-tuning)
-7. [Chatbot Features](#chatbot-features)
-8. [Evaluation Results](#evaluation-results)
-9. [Installation](#installation)
-10. [Usage](#usage)
-11. [API Endpoints](#api-endpoints)
-12. [Deployment](#deployment)
-13. [Project Structure](#project-structure)
-14. [Ethical Considerations](#ethical-considerations)
+## Results (measured, one run on a Colab T4, 16 Dec 2026)
 
----
+**Training**
 
-## Project Overview
+| Item | Value |
+|---|---|
+| Base model | TinyLlama/TinyLlama-1.1B-Chat-v1.0, 4-bit NF4 |
+| Trainable parameters | 4,505,600 of 1,104,553,984 (0.41%) |
+| Epochs | 10 requested, 10 completed (early stopping did not trigger) |
+| Optimizer steps / time | 40 steps, 84 seconds |
+| Average training loss | 1.2559 |
+| Validation loss / perplexity | 1.0515 / 2.86 |
 
-**IndustryGPT Bot** is a Large Language Model (LLM) chatbot built for the **Education and Training** industry. It leverages the TinyLlama-1.1B-Chat model fine-tuned using QLoRA (Quantized Low-Rank Adaptation) on a curated education-specific dataset of 58+ instruction-response pairs covering pedagogy, curriculum design, EdTech, special education, and more.
+Loss per epoch (training loss is the value logged at the last step of the epoch, so it is noisy):
 
-### Business Impact
+| Epoch | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Train loss | 2.060 | 1.766 | 1.349 | 1.173 | 0.985 | 1.155 | 0.919 | 0.892 | 1.046 | 0.930 |
+| Validation loss | 1.857 | 1.540 | 1.240 | 1.148 | 1.112 | 1.083 | 1.065 | 1.056 | 1.052 | 1.051 |
 
-| Problem | EduBot Solution |
-|---------|----------------|
-| Teachers need quick pedagogical guidance | Instant, evidence-based answers on teaching strategies |
-| Students struggle to find learning support | 24/7 personalized educational assistance |
-| Administrators need curriculum information | Comprehensive knowledge on assessment and curriculum design |
-| EdTech developers need educational framework references | Detailed explanations of UDL, Bloom's Taxonomy, SEL, etc. |
+The curve is in `results/loss_curve.png`; raw numbers are in `results/training_metrics.json`.
 
----
+**Evaluation: fine-tuned model vs the untouched base model**
 
-## Industry Analysis
+Scored on the 5 held-out examples whose answer is not in the training set (the same prompts, greedy decoding, up to 300 new tokens).
 
-### Education and Training — Why LLMs Matter
+| Metric | Fine-tuned | Base TinyLlama |
+|---|---|---|
+| ROUGE-1 F1 | 0.3755 | 0.3306 |
+| ROUGE-2 F1 | 0.0818 | 0.0922 |
+| ROUGE-L F1 | 0.2374 | 0.2297 |
+| sacreBLEU | 6.80 | 3.14 |
+| Average answer length | 58.6 words | 131.2 words |
 
-The global education market is worth **$7.3 trillion** and faces critical challenges:
+Files: `results/evaluation_results.json`, `results/evaluation_predictions.csv`.
 
-**Key Challenges:**
-- **Teacher shortage**: 44 million teacher shortfall globally (UNESCO)
-- **Personalization gap**: One teacher cannot meet all students' individual needs
-- **Knowledge access**: Unequal access to quality educational information
-- **Professional development**: Teachers need continuous, accessible learning support
+**How to read these numbers.** Five examples are far too few for a reliable score, so the table shows direction and not quality. ROUGE and BLEU measure word overlap with the reference answer; they do not measure whether an answer is correct. The perplexity is also optimistic: 2 of the 5 validation examples are paraphrased questions whose answer is identical to a training answer.
 
-**Common User Queries EduBot Handles:**
-1. Pedagogical strategies ("What is differentiated instruction?")
-2. Assessment methods ("Explain formative vs summative assessment")
-3. EdTech tools ("How does gamification improve learning?")
-4. Student support ("How do I help students with learning disabilities?")
-5. Curriculum design ("What is backward design?")
-6. Theoretical frameworks ("Explain Bloom's Taxonomy")
-7. Modern trends ("What are MOOCs?")
+**What the answers show** (Step 5 of the notebook; full text is saved in the notebook outputs):
 
-**Target Users:**
-- K-12 and higher education teachers
-- School administrators and curriculum designers
-- EdTech product managers and developers
-- Students seeking learning support
-- Education researchers and policy makers
-- Parents seeking guidance on child development
-
----
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────┐
-│                    User Interface                    │
-│           Streamlit Web App (app/streamlit_app.py)   │
-└─────────────────────┬───────────────────────────────┘
-                      │
-┌─────────────────────▼───────────────────────────────┐
-│                  EduBot Engine                       │
-│              src/chatbot.py                          │
-│                                                      │
-│  ┌────────────────────────────────────────────────┐  │
-│  │         Prompt Engineering Layer               │  │
-│  │  System Prompt + Few-Shot Examples + History   │  │
-│  └───────────────────┬────────────────────────────┘  │
-│                      │                               │
-│  ┌───────────────────▼────────────────────────────┐  │
-│  │         Inference Backend Selection            │  │
-│  │  ┌──────────┐ ┌──────────┐ ┌───────────────┐  │  │
-│  │  │  Local   │ │    HF    │ │  Rule-Based   │  │  │
-│  │  │  Model   │ │   API    │ │   Fallback    │  │  │
-│  │  └──────────┘ └──────────┘ └───────────────┘  │  │
-│  └───────────────────┬────────────────────────────┘  │
-│                      │                               │
-│  ┌───────────────────▼────────────────────────────┐  │
-│  │    Response Post-Processing & Validation       │  │
-│  └────────────────────────────────────────────────┘  │
-└─────────────────────┬───────────────────────────────┘
-                      │
-┌─────────────────────▼───────────────────────────────┐
-│              Training Pipeline                       │
-│                                                      │
-│  Data Collection → Preprocessing → Fine-Tuning       │
-│  (data_collection.py) (preprocessing.py) (fine_tuning.py) │
-│                                                      │
-│  Base Model: TinyLlama-1.1B-Chat-v1.0               │
-│  Method: QLoRA (4-bit quantization + LoRA r=16)     │
-│  Platform: Google Colab T4 GPU                      │
-└─────────────────────────────────────────────────────┘
-```
-
----
+- Fine-tuning moved the style towards the short paragraph answers of the training data.
+- It did not make the model reliably correct. For "What is Bloom's Taxonomy?" the fine-tuned answer credits the wrong authors and year; the learning-styles answer contains garbled terms; for an off-topic question about the 2018 football world cup the fine-tuned model gave a wrong winner while the base model answered correctly.
+- The project-based learning, flipped classroom and Socratic method answers read as correct.
 
 ## Dataset
 
-### Data Sources
+| Item | Value |
+|---|---|
+| Total pairs | 58 (47 hand-written expert answers plus paraphrased question variants) |
+| Split | 51 train / 5 validation / 2 test |
+| Training text | one chat-format text per pair: `<|system|> ... <|user|> question <|assistant|> answer` |
+| Topics | pedagogy, assessment, curriculum design, EdTech, special education, teaching methods, student wellbeing |
 
-| Source | Count | Description |
-|--------|-------|-------------|
-| Synthetic Expert Q&A | 47 | Hand-crafted by subject matter experts |
-| Augmented Instructions | 11 | Paraphrased variants for diversity |
-| Wikipedia (optional) | ~15 | Scraped education article summaries |
-| **Total** | **58+** | After deduplication and quality filtering |
+Known data issues: 2 of the 5 validation answers duplicate a training answer, and re-running `src/preprocessing.py` produces train and validation files that differ from the committed ones (the augmentation is not seeded). The committed files in `data/processed/` are the ones used for training.
 
-### Dataset Statistics
+## Training setup (as run)
 
-| Metric | Value |
-|--------|-------|
-| Total training examples | 51 |
-| Validation examples | 5 |
-| Test examples | 2 |
-| Avg instruction length | 46 characters |
-| Avg response length | 577 characters |
-| Avg words per example | 117 |
+| Setting | Value |
+|---|---|
+| Method | QLoRA: 4-bit NF4 with double quantisation, LoRA r=16, alpha=32, dropout 0.05 on q, k, v, o projections |
+| Optimiser settings | learning rate 2e-4, cosine schedule, 5% warmup, weight decay 0.01, max grad norm 0.3 |
+| Batch | 4 per device x 4 accumulation steps = 16 |
+| Sequence length | 512, fp16, seed 42 |
+| Evaluation | validation loss after every epoch, best checkpoint kept, early stopping patience 3 |
+| Libraries | torch 2.14.1 (cu130), transformers 5.27.1, trl 1.20.0, peft 0.22.0, accelerate 1.16.0, bitsandbytes 0.51.0, datasets 5.2.0, Python 3.13 |
 
-### Topic Coverage
-
-- Pedagogy (Bloom's Taxonomy, Constructivism, Scaffolding, ZPD)
-- Assessment (Formative, Summative, Standardized Testing)
-- Curriculum Design (Backward Design, Learning Objectives)
-- EdTech (MOOCs, Gamification, E-learning, AI in Education)
-- Special Education (Inclusive Education, IEPs, UDL, SEL)
-- Teaching Methodologies (PBL, Flipped Classroom, Inquiry-Based)
-- Student Wellbeing (Growth Mindset, Mental Health, Motivation)
-- Teacher Professional Development
-
----
-
-## Model Details
-
-### Base Model
-- **Name**: TinyLlama/TinyLlama-1.1B-Chat-v1.0
-- **Parameters**: 1.1 Billion
-- **Architecture**: LLaMA-2 (decoder-only transformer)
-- **License**: Apache 2.0
-- **Why chosen**: Optimal balance of quality, size, and T4 GPU compatibility
-
-### Alternative Models (if TinyLlama unavailable)
-| Model | Parameters | VRAM | Quality |
-|-------|-----------|------|---------|
-| TinyLlama-1.1B-Chat | 1.1B | 6GB | ⭐⭐⭐⭐ |
-| DialoGPT-medium | 355M | 2GB | ⭐⭐⭐ |
-| distilgpt2 | 82M | 1GB | ⭐⭐ |
-
----
-
-## Fine-Tuning
-
-### Method: QLoRA (Quantized LoRA)
-
-QLoRA combines:
-1. **4-bit Quantization** (bitsandbytes): Reduces model memory from 4GB → 1GB
-2. **LoRA** (Low-Rank Adaptation): Trains only 0.5% of parameters via low-rank matrices injected into attention layers
-
-### Hyperparameters
-
-| Hyperparameter | Value |
-|----------------|-------|
-| Learning Rate | 2e-4 |
-| Epochs | 3 (up to 25) |
-| Batch Size (effective) | 16 (4 × 4 accumulation) |
-| LoRA Rank (r) | 16 |
-| LoRA Alpha | 32 |
-| LoRA Dropout | 0.05 |
-| Max Sequence Length | 512 |
-| LR Scheduler | Cosine |
-| Warmup Ratio | 0.05 |
-| Quantization | 4-bit NF4 |
-
-### Training on Google Colab
+## Repository layout
 
 ```
-Runtime: T4 GPU (16GB VRAM)
-Training Time: ~20-30 minutes per epoch
-Memory Usage: ~8GB VRAM (with 4-bit quantization)
+app/streamlit_app.py            Streamlit UI (runs in rule-based mode, see limitations)
+data/raw, data/processed        47 raw pairs; train / val / test splits used for training
+notebooks/edubot_colab_training.ipynb   Colab notebook with the outputs of the 16 Dec run
+results/                        loss_curve.png, training_metrics.json,
+                                evaluation_results.json, evaluation_predictions.csv
+src/                            data_collection.py, preprocessing.py, fine_tuning.py,
+                                chatbot.py, evaluation.py
+tests/test_edubot.py            38 unit tests
+research/                       course writing materials (see note below)
+requirements.txt                OUTDATED pins (see limitations)
 ```
 
----
+The trained adapter (`adapter_model.safetensors`, about 18 MB) is not committed; it is kept in Google Drive. To get an adapter, run the notebook.
 
-## Chatbot Features
+## How to reproduce the training
 
-- **Three inference modes**: Local model → HuggingFace API → Rule-based fallback
-- **Conversation history**: Multi-turn dialogue with last 3 exchanges as context
-- **Prompt engineering**: System prompt + 2 few-shot examples + ChatML format
-- **Response validation**: Quality checks with automatic fallback on poor output
-- **Knowledge base**: 25 education topics with expert pre-written responses
-- **Session management**: Reset history, export chat, session statistics
+1. Open `notebooks/edubot_colab_training.ipynb` in Google Colab and select **Runtime, Change runtime type, T4 GPU**.
+2. Run the cells from top to bottom once. The install cell installs current library versions and checks them; the notebook clones this repository and trains on the committed data.
+3. The adapter, loss curve and metrics are saved to `MyDrive/edubot_model` on Google Drive.
 
----
+The Streamlit/ngrok cell and the Hugging Face push cell are optional and need tokens in Colab Secrets.
 
-## Evaluation Results
-
-| Metric | Score | Interpretation |
-|--------|-------|---------------|
-| BLEU-1 | 0.556 | Good unigram precision |
-| ROUGE-1 F1 | 0.588 | Good recall-precision balance |
-| ROUGE-L F1 | 0.102 | Structural similarity |
-| Perplexity (after fine-tuning) | < 10.0 | Good language modeling |
-| Avg Response Length | 150 words | Comprehensive answers |
-| Lexical Diversity | 0.97 | Highly varied vocabulary |
-| Edu Keyword Coverage | 4.0 per response | Domain-specific content |
-
----
-
-## Installation
-
-### Requirements
-- Python 3.10 (via Anaconda)
-- Anaconda / Miniconda (recommended — project uses a dedicated conda environment)
-- Visual Studio Code (with Python and Pylance extensions)
-- (For fine-tuning) Google Colab with T4 GPU
-
-### Environment Setup (Anaconda + VS Code)
+## Run the rule-based chatbot and tests locally
 
 ```bash
-# 1. Create the dedicated Anaconda environment
-conda create -n industrygpt_llm python=3.10 -y
-
-# 2. Activate the environment
-conda activate industrygpt_llm
-
-# 3. Clone the project
-git clone https://github.com/yourname/industrygpt_llm_bot.git
-cd industrygpt_llm_bot
-
-# 4. Install dependencies
-pip install -r requirements.txt
+python src/chatbot.py              # terminal chat, rule-based fallback mode
+python -m pytest tests -q          # 38 passed (checked 16 Dec 2026)
 ```
 
-> **VS Code Setup:** Open VS Code → `Ctrl+Shift+P` → **Python: Select Interpreter** → choose `industrygpt_llm (Python 3.10)` from the Anaconda environment list.
+Without a model the bot answers from a built-in dictionary of 23 education topics. `python src/evaluation.py` evaluates this rule-based mode on the 2 test examples (ROUGE-1 F1 0.154, not the fine-tuned model).
 
-### Running the Project
+## Known limitations and open issues
 
-```bash
-# Activate environment first (always)
-conda activate industrygpt_llm
-
-# 5. Collect data
-python src/data_collection.py
-
-# 6. Preprocess
-python src/preprocessing.py
-
-# 7. Fine-tune (requires GPU — use Colab)
-python src/fine_tuning.py
-
-# 8. Launch the chatbot UI
-streamlit run app/streamlit_app.py
-```
-
----
-
-## Usage
-
-### Terminal Chatbot
-```bash
-# Activate environment first
-conda activate industrygpt_llm
-
-# Fallback mode (no model needed)
-python src/chatbot.py
-
-# With fine-tuned local model
-python src/chatbot.py --model-path models/industrygpt_finetuned
-
-# With HuggingFace API
-python src/chatbot.py --use-api --api-token hf_your_token_here
-```
-
-### Python API
-```python
-from src.chatbot import EduBot
-
-# Initialize bot
-bot = EduBot(model_path="models/industrygpt_finetuned")
-
-# Single question
-response = bot.chat("What is Bloom's Taxonomy?")
-print(response)
-
-# Multi-turn conversation
-bot.chat("What is project-based learning?")
-bot.chat("What are its main benefits?")  # Uses conversation history
-bot.chat("Give me an example activity.")
-
-# Get history
-history = bot.get_history()
-
-# Reset for new session
-bot.reset_history()
-```
-
-### Streamlit App
-```bash
-conda activate industrygpt_llm
-streamlit run app/streamlit_app.py
-# Opens at http://localhost:8501
-```
-
----
-
-## Deployment
-
-### Local
-```bash
-conda activate industrygpt_llm
-streamlit run app/streamlit_app.py --server.port 8501
-```
-
-### Google Colab
-Open `notebooks/edubot_colab_training.ipynb` in Google Colab and run all cells.
-
-### HuggingFace Spaces
-1. Create a new Space at huggingface.co/spaces
-2. Upload all project files
-3. Set `app.py` pointing to `app/streamlit_app.py`
-4. Add HF_TOKEN to Space secrets
-
----
-
-## Project Structure
-
-```
-industrygpt_llm_bot/
-│
-├── data/
-│   ├── raw/
-│   │   └── education_raw.json        ← Collected Q&A pairs
-│   ├── processed/
-│   │   ├── education_train.json      ← Training set (51 examples)
-│   │   ├── education_val.json        ← Validation set (5 examples)
-│   │   ├── education_test.json       ← Test set (2 examples)
-│   │   └── education_train.jsonl     ← JSONL format for SFTTrainer
-│   └── augmented/                    ← Augmented dataset variants
-│
-├── src/
-│   ├── data_collection.py            ← Multi-source data collection
-│   ├── preprocessing.py              ← Cleaning, formatting, augmentation
-│   ├── fine_tuning.py                ← QLoRA fine-tuning pipeline
-│   ├── chatbot.py                    ← IndustryGPT engine + prompt engineering
-│   └── evaluation.py                 ← BLEU, ROUGE, quality metrics
-│
-├── app/
-│   └── streamlit_app.py              ← 4-page Streamlit web application
-│
-├── notebooks/
-│   └── edubot_colab_training.ipynb   ← Colab notebook (Project Summary + GitHub link + training pipeline)
-│
-├── models/
-│   └── industrygpt_finetuned/        ← Fine-tuned model (populated after training)
-│
-├── tests/
-│   └── test_edubot.py                ← 38 pytest unit tests
-│
-├── research/                         ← Research paper materials
-│   ├── IndustryGPT_Bot_Research_Paper.docx  ← Completed research paper (template format)
-│   ├── research_paper_guidance.md    ← Section-by-section writing guidance
-│   ├── video_demo_script.md          ← Explanation video script
-│   └── interview_viva_questions.md   ← Interview and viva preparation
-│
-├── requirements.txt
-└── README.md
-```
-
----
-
-## Ethical Considerations
-
-- **Data Privacy**: No personal student data used; all data is synthetic or publicly available
-- **Transparency**: Bot clearly identifies itself as an AI educational assistant
-- **Accuracy**: Responses are based on established educational research and best practices
-- **Limitations**: EduBot is for informational support only; professional educators should exercise judgment
-- **Bias Mitigation**: Training data reviewed for balanced representation across diverse educational contexts
-- **No Harmful Content**: System includes safety filters preventing generation of inappropriate content
-
----
-
-## Submission Checklist (AlmaBetter Capstone Project 6)
-
-This checklist tracks the project against the official AlmaBetter Capstone Project 6 (NLP and LLM) requirements.
-
-| Requirement | Status | Location |
-|-------------|--------|----------|
-| Industry selection | Complete | Education and Training |
-| Data collection script | Complete | `src/data_collection.py` |
-| Preprocessing and augmentation | Complete | `src/preprocessing.py`, `data/augmented/` |
-| Model fine-tuning (QLoRA, up to 25 epochs) | Complete | `src/fine_tuning.py`, `notebooks/edubot_colab_training.ipynb` |
-| Fine-tuned model artifacts | Pending training run | `models/industrygpt_finetuned/` |
-| Chatbot engine | Complete | `src/chatbot.py` |
-| Streamlit web application | Complete | `app/streamlit_app.py` |
-| Evaluation (BLEU, ROUGE, qualitative) | Complete | `src/evaluation.py` |
-| Unit tests | Complete | `tests/test_edubot.py` |
-| Colab notebook with Project Summary and GitHub link | Complete | `notebooks/edubot_colab_training.ipynb` (first cell) |
-| Research paper (template format, two-paragraph structure) | Complete | `research/IndustryGPT_Bot_Research_Paper.docx` |
-| Research paper writing guidance | Complete | `research/research_paper_guidance.md` |
-| Video demonstration script | Complete | `research/video_demo_script.md` |
-| Recorded explanation video (15-25 minutes, live bot demo) | Pending recording | Not included in repository |
-| Interview and viva preparation | Complete | `research/interview_viva_questions.md` |
-| Google Drive submission with view access for all files | Pending manual step | To be completed at submission time |
-
-### Remaining manual steps before final submission
-
-1. Run the fine-tuning pipeline (locally or on Google Colab) to populate `models/industrygpt_finetuned/` with the trained adapter weights.
-2. Record the explanation video following `research/video_demo_script.md`, ensuring a live, working demonstration of the bot (mandatory; submissions without a live demo are rejected per the project brief).
-3. Replace the placeholder GitHub repository URL in the notebook's Project Summary cell and in this README with the actual repository link.
-4. Upload all files (notebook, research paper, scripts, datasets) to Google Drive, set sharing permissions to "Anyone with the link can view," and submit the Drive link as the Project Link and the video link as the Video Link on the submission dashboard.
-5. Confirm the research paper in `research/IndustryGPT_Bot_Research_Paper.docx` matches the official Google Docs template structure before submission, and run a plagiarism and AI-content check as required by the August 2025 submission guidelines.
-
----
-
-## License
-MIT License — free to use, modify, and distribute for educational purposes.
+- **Not an accurate expert.** 51 training examples change style, not knowledge; the model can state wrong facts with confidence (see Results). Better versions would need more and cleaner data, retrieval from a trusted knowledge base, refusing off-topic questions, and grading answers for correctness and not only overlap.
+- **Tiny evaluation.** 5 held-out examples; ROUGE-2 is slightly lower for the fine-tuned model.
+- **The Streamlit app does not use the trained model.** It looks for `*.bin` files in `models/edubot_finetuned`, but a LoRA adapter is saved as `adapter_model.safetensors`, so the app starts in rule-based mode. `fine_tuning.py` also writes to `models/edubot_finetuned` while `chatbot.py` and older docs refer to `models/industrygpt_finetuned`. Connecting the adapter to the app is not done.
+- **Rule-based matching is naive.** Keywords are matched as substrings, so for example "sel" matches "self" (a question about a "self driving system" returns the social-emotional learning answer).
+- **`src/fine_tuning.py` and `requirements.txt` are outdated.** They pin 2024 library versions (for example transformers 4.40.1) that do not install on current Colab, and `fine_tuning.py` uses an argument those versions do not accept. The Colab notebook is the supported training path.
+- **Local model and API modes were not run.** Only the rule-based mode and the tests were run locally; the code paths that load the adapter or call the Hugging Face API are untested.
+- **`research/` files** (research paper, viva questions, video script) were written for the course; numbers in them predate the measured results above and may not match them.
+- **No licence file** is included in this repository.
