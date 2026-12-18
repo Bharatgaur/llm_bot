@@ -1,0 +1,16 @@
+{
+  "fine-tuned":{
+    "rouge1_f1":0.3755,
+    "rouge2_f1":0.0818,
+    "rougeL_f1":0.2374,
+    "sacrebleu":6.7991,
+    "avg_words":58.6
+  },
+  "base TinyLlama":{
+    "rouge1_f1":0.3306,
+    "rouge2_f1":0.0922,
+    "rougeL_f1":0.2297,
+    "sacrebleu":3.1393,
+    "avg_words":131.2
+  }
+}

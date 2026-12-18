@@ -23,3 +23,4 @@ mlruns/
 # Model files
 models/industrygpt_finetuned/*.safetensors
 models/industrygpt_finetuned/*.bin
+results/adapter_model.safetensors
